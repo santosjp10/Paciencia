@@ -343,6 +343,7 @@ body.dark .s-hidrico .c-rank, body.dark .s-hidrico .c-icon{ color:#ff6666; }
     <div class="hbtns">
       <button id="btn-hint">💡 Dica</button>
       <button id="btn-draw">🎚 1 carta</button>
+      <button id="btn-sound">🔊 Som</button>
       <button id="btn-dark">🌙</button>
       <button id="btn-restart">🔄 Novo</button>
     </div>
@@ -427,9 +428,10 @@ const G = {
    3. ÁUDIO (Web Audio API)
    -------------------------------------------------- */
 let actx = null;
+let soundEnabled = true; // flag de som — alterada pelo botão
 function ensureAudio(){ if(!actx) actx = new (window.AudioContext||window.webkitAudioContext)(); }
 function beep(freq,dur,type='sine'){
-  if(!actx) return;
+  if(!soundEnabled || !actx) return;
   try{
     const o=actx.createOscillator(), g=actx.createGain();
     o.connect(g); g.connect(actx.destination);
@@ -1105,6 +1107,12 @@ document.getElementById('btn-dark').addEventListener('click',()=>{
   document.body.classList.toggle('dark');
   document.getElementById('btn-dark').textContent=
     document.body.classList.contains('dark')?'☀️':'🌙';
+});
+
+document.getElementById('btn-sound').addEventListener('click',()=>{
+  ensureAudio();
+  soundEnabled = !soundEnabled;
+  document.getElementById('btn-sound').textContent = soundEnabled ? '🔊 Som' : '🔇 Som';
 });
 
 /* --------------------------------------------------
