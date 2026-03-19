@@ -505,6 +505,7 @@ function shuffle(a){
 function initGame(){
   clearHints();
   clearInterval(G.timerID);
+  _autoCompleting = false;
   G.stock=[]; G.waste=[];
   G.foundations={ plantas:[], graos:[], culturas:[], hidrico:[] };
   G.tableau=[[],[],[],[],[],[],[]];
@@ -884,7 +885,10 @@ function onDragEnd(e){
   dragState.ghost.remove();
   dragState = null;
   renderAll();
-  if(moved) checkWin();
+  if(moved){
+    if(canAutoComplete()) setTimeout(()=>autoComplete(), 350);
+    else checkWin();
+  }
 }
 
 function highlightDropTargets(on){
@@ -948,6 +952,12 @@ function removeFromSrc(cards, src){
       col2[col2.length-1].up=true;
       SFX.flip();
       addPts(5);
+      // Verifica se esta foi a última carta oculta do jogo
+      // (deve ser feito DEPOIS de virar, com um pequeno delay para
+      //  renderAll() mostrar a carta virada antes de iniciar o autocomplete)
+      if(canAutoComplete()){
+        setTimeout(()=>autoComplete(), 350);
+      }
     }
   } else if(src.type==='foundation'){
     G.foundations[src.suit].pop();
@@ -974,6 +984,106 @@ function tryFoundation(card, src){
 }
 
 /* --------------------------------------------------
+   AUTO-COMPLETAR
+   Condição: todas as cartas do tableau e do waste estão
+   viradas para cima (nenhuma carta oculta restante).
+   Quando isso acontece, podemos mover tudo para as
+   fundações automaticamente, carta por carta.
+   -------------------------------------------------- */
+
+let _autoCompleting = false; // guarda para evitar execuções simultâneas
+
+/** Retorna true se todas as cartas ainda em jogo estão visíveis */
+function canAutoComplete(){
+  if(_autoCompleting) return false;
+  if(G.stock.length > 0) return false;
+  if(G.waste.some(c => !c.up)) return false;
+  for(let col = 0; col < 7; col++){
+    if(G.tableau[col].some(c => !c.up)) return false;
+  }
+  return true;
+}
+
+/**
+ * Executa o autocomplete: tenta mover uma carta por vez para a fundação
+ * usando um intervalo entre movimentos para criar efeito visual.
+ * Repete até não restar jogadas (ou vitória).
+ */
+function autoComplete(){
+  // Coleta todos os topos disponíveis: waste + topos do tableau
+  function findNextMove(){
+    const candidates = [];
+
+    if(G.waste.length){
+      const c = G.waste[G.waste.length - 1];
+      candidates.push({ card:c, src:{type:'waste'} });
+    }
+    for(let col = 0; col < 7; col++){
+      const pile = G.tableau[col];
+      if(pile.length){
+        const c = pile[pile.length - 1];
+        candidates.push({ card:c, src:{type:'tableau', col} });
+      }
+    }
+
+    // Prioriza cartas de menor valor para não bloquear sequência
+    // (ex: move Ás antes de 2, para liberar o 2 logo em seguida)
+    candidates.sort((a, b) => a.card.v - b.card.v);
+
+    for(const { card, src } of candidates){
+      if(canFoundation(card, card.suit)) return { card, src };
+    }
+    return null;
+  }
+
+  _autoCompleting = true;
+
+  function step(){
+    const move = findNextMove();
+    if(!move){
+      // Sem jogadas disponíveis agora — verifica vitória
+      _autoCompleting = false;
+      checkWin();
+      return;
+    }
+
+    // Move direto no estado, sem animação de drag
+    const { card, src } = move;
+    // Remove da origem sem acionar novo autoComplete (flag já ativa)
+    if(src.type === 'waste'){
+      G.waste.pop();
+    } else if(src.type === 'tableau'){
+      const col = G.tableau[src.col];
+      const idx = col.findIndex(c => c.id === card.id);
+      G.tableau[src.col].splice(idx);
+      // Vira carta exposta se houver
+      const col2 = G.tableau[src.col];
+      if(col2.length > 0 && !col2[col2.length-1].up){
+        col2[col2.length-1].up = true;
+      }
+    }
+    G.foundations[card.suit].push(card);
+    addPts(15);
+    SFX.fnd();
+
+    renderAll();
+
+    // Verifica vitória após cada carta
+    const total = Object.values(G.foundations).reduce((s,f) => s + f.length, 0);
+    if(total >= 52){
+      _autoCompleting = false;
+      checkWin();
+      return;
+    }
+
+    // Próximo passo com pequeno delay para efeito visual
+    setTimeout(step, 120);
+  }
+
+  step();
+}
+
+/* --------------------------------------------------
    11. AUTO-MOVER (duplo clique) — tenta fundação primeiro,
        depois a melhor coluna do tableau
    -------------------------------------------------- */
@@ -988,7 +1098,8 @@ function autoMove(card){
   // Prioridade 1: fundação
   if(tryFoundation(card, src)){
     renderAll();
-    checkWin();
+    if(canAutoComplete()) setTimeout(()=>autoComplete(), 350);
+    else checkWin();
     return;
   }
 
@@ -1006,7 +1117,11 @@ function autoMove(card){
           const i = c.findIndex(x => x.id === card.id);
           cards = c.slice(i);
         }
-        if(tryTableau(cards, src, col)){ renderAll(); return; }
+        if(tryTableau(cards, src, col)){
+          renderAll();
+          if(canAutoComplete()) setTimeout(()=>autoComplete(), 350);
+          return;
+        }
       }
     }
   }
